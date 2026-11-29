@@ -1,0 +1,8 @@
+{
+  "name": "TubeCache",
+  "description": "Instant-loading media vault that caches popular videos locally for zero-buffer offline and lock-screen playback.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
