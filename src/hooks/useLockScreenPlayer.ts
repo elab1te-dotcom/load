@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { generateTrackWavBlob, getClientTrackSpecById } from '../services/clientMediaCatalog';
 import {
   getCachedRecord,
   updateRecordPlaybackStats,
@@ -18,6 +19,7 @@ export interface PlayerState {
   playbackRate: number;
   loopTrack: boolean;
   lockPlaybackEnabled: boolean;
+  audioOnlyBatterySaver: boolean;
   keepScreenAwake: boolean;
   sleepRemainingSec: number | null;
   mediaSessionSupported: boolean;
@@ -50,6 +52,7 @@ export function useLockScreenPlayer(
     playbackRate: 1,
     loopTrack: true,
     lockPlaybackEnabled: true,
+    audioOnlyBatterySaver: false,
     keepScreenAwake: false,
     sleepRemainingSec: null,
     mediaSessionSupported: typeof navigator !== 'undefined' && 'mediaSession' in navigator,
@@ -63,8 +66,11 @@ export function useLockScreenPlayer(
   const isFromCacheRef = useRef<boolean>(false);
   isFromCacheRef.current = state.isFromCache;
 
+  const audioOnlyRef = useRef<boolean>(false);
+  audioOnlyRef.current = state.audioOnlyBatterySaver;
+
   const getActiveMediaElement = useCallback((): HTMLMediaElement | null => {
-    if (activeItemRef.current?.isVideoFile) {
+    if (activeItemRef.current?.isVideoFile && !audioOnlyRef.current) {
       return videoRef.current;
     }
     return audioRef.current;
@@ -153,7 +159,9 @@ export function useLockScreenPlayer(
       if (!('mediaSession' in navigator)) return;
       try {
         const resolvedThumb = thumbSrc
-          ? thumbSrc.startsWith('blob:') || thumbSrc.startsWith('http')
+          ? thumbSrc.startsWith('blob:') ||
+            thumbSrc.startsWith('http') ||
+            thumbSrc.startsWith('data:')
             ? thumbSrc
             : `${window.location.origin}${thumbSrc}`
           : `${window.location.origin}/pwa-512x512.png`;
@@ -179,7 +187,6 @@ export function useLockScreenPlayer(
       const requestId = ++playRequestIdRef.current;
       loadStartRef.current = performance.now();
 
-      // Pause any currently active element before swapping
       audioRef.current?.pause();
       videoRef.current?.pause();
 
@@ -211,7 +218,15 @@ export function useLockScreenPlayer(
             thumbSrc = URL.createObjectURL(cached.thumbnailBlob);
             thumbObjectUrlRef.current = thumbSrc;
           }
-        } else if (item.mediaUrl) {
+        } else if (item.mediaUrl?.startsWith('synth://')) {
+          const trackId = item.mediaUrl.slice('synth://'.length);
+          const spec = getClientTrackSpecById(trackId) ?? getClientTrackSpecById(item.id);
+          if (spec) {
+            const blob = generateTrackWavBlob(spec);
+            mediaSrc = URL.createObjectURL(blob);
+            mediaObjectUrlRef.current = mediaSrc;
+          }
+        } else if (item.mediaUrl && !item.mediaUrl.startsWith('local://')) {
           mediaSrc = item.mediaUrl;
         }
 
@@ -236,10 +251,10 @@ export function useLockScreenPlayer(
           return;
         }
 
-        // Wait a microtask for React ref/src update, then start playback
         requestAnimationFrame(() => {
           if (requestId !== playRequestIdRef.current) return;
-          const targetEl = item.isVideoFile ? videoRef.current : audioRef.current;
+          const targetEl =
+            item.isVideoFile && !audioOnlyRef.current ? videoRef.current : audioRef.current;
           if (!targetEl) return;
 
           targetEl.src = mediaSrc;
@@ -256,7 +271,6 @@ export function useLockScreenPlayer(
                 }
               })
               .catch((err: unknown) => {
-                // Autoplay may require gesture if not initiated by click
                 const msg = err instanceof Error ? err.message : 'Tap Play to start audio';
                 setState((prev) => ({ ...prev, isPlaying: false, isLoading: false, error: msg }));
               });
@@ -272,6 +286,46 @@ export function useLockScreenPlayer(
       }
     },
     [revokeObjectUrls, state.loopTrack, state.playbackRate, syncMediaSessionMetadata]
+  );
+
+  const toggleAudioOnlyBatterySaver = useCallback(
+    (enabled: boolean) => {
+      const currentItem = activeItemRef.current;
+      const currentSrc = state.activeMediaSrc;
+
+      if (!currentItem || !currentItem.isVideoFile || !currentSrc) {
+        setState((prev) => ({ ...prev, audioOnlyBatterySaver: enabled }));
+        return;
+      }
+
+      const prevEl = audioOnlyRef.current ? audioRef.current : videoRef.current;
+      const resumeTime = prevEl?.currentTime || 0;
+      const wasPlaying = prevEl ? !prevEl.paused : false;
+      prevEl?.pause();
+
+      audioOnlyRef.current = enabled;
+      setState((prev) => ({ ...prev, audioOnlyBatterySaver: enabled }));
+
+      requestAnimationFrame(() => {
+        const nextEl = enabled ? audioRef.current : videoRef.current;
+        if (!nextEl) return;
+        nextEl.src = currentSrc;
+        nextEl.playbackRate = state.playbackRate;
+        nextEl.loop = state.loopTrack;
+        nextEl.load();
+        const onReady = () => {
+          nextEl.removeEventListener('loadedmetadata', onReady);
+          if (resumeTime > 0 && Number.isFinite(nextEl.duration)) {
+            nextEl.currentTime = Math.min(resumeTime, nextEl.duration);
+          }
+          if (wasPlaying) {
+            nextEl.play().catch(() => {});
+          }
+        };
+        nextEl.addEventListener('loadedmetadata', onReady);
+      });
+    },
+    [state.activeMediaSrc, state.loopTrack, state.playbackRate]
   );
 
   const togglePlayPause = useCallback(async () => {
@@ -335,7 +389,6 @@ export function useLockScreenPlayer(
     if (prevItem) void playItem(prevItem, true);
   }, [playlist, playItem]);
 
-  // Wire hardware & lock-screen MediaSession handlers
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
@@ -392,7 +445,6 @@ export function useLockScreenPlayer(
     };
   }, [getActiveMediaElement, playNext, playPrevious, seekBy, seekTo]);
 
-  // Media element event callbacks
   const handleLoadedData = useCallback(() => {
     const el = getActiveMediaElement();
     const measured = Math.max(1, Math.round(performance.now() - loadStartRef.current));
@@ -505,6 +557,7 @@ export function useLockScreenPlayer(
     setPlaybackRate,
     setLoopTrack,
     setLockPlaybackEnabled,
+    toggleAudioOnlyBatterySaver,
     setKeepScreenAwake,
     setSleepTimer,
     mediaHandlers: {

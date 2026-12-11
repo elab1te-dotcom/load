@@ -165,8 +165,13 @@ export const LockScreenPreview: React.FC<LockScreenPreviewProps> = ({
               Lock-Screen &amp; Background Playback
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[#9CA3AF]">
-              Native HTML media playback paired with the browser Media Session API keeps audio running uninterrupted when you lock your phone screen or switch apps, exposing artwork and hardware controls directly on your lock screen.
+              Native HTML audio playback paired with the Media Session API keeps locally cached tracks running when you lock your phone screen—saving battery with the display off while keeping hardware controls on your lock screen.
             </p>
+            {item?.sourceType === 'youtube-embed' && !item.mediaUrl && (
+              <p className="mt-3 rounded-xl border border-amber-500/30 bg-amber-950/30 p-3 text-xs leading-relaxed text-amber-200">
+                The current item is an online YouTube embed, which YouTube pauses automatically when the screen locks. Switch to a locally cached track or attach an MP3/M4A/MP4 file to use lock-screen playback.
+              </p>
+            )}
           </div>
 
           <div className="divide-y divide-white/[0.08] rounded-2xl border border-white/[0.08] bg-[#131518]">

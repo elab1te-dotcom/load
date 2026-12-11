@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { FileAudio, Link2, Loader2, Upload, X } from 'lucide-react';
+import fallbackThumb from '../assets/images/thumb_tech_keynote_1795906734066.jpg';
 import { formatBytes, saveCachedMedia, saveCustomItem } from '../services/vaultStorage';
+import { resolveYouTubeUrlClient } from '../services/youtubeResolver';
 import type { MediaItem } from '../types/media';
 
 interface AddVideoModalProps {
@@ -126,23 +128,7 @@ export const AddVideoModal: React.FC<AddVideoModalProps> = ({
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/youtube/resolve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: youtubeUrl.trim() }),
-      });
-
-      const data = (await res.json()) as {
-        error?: string;
-        videoId?: string;
-        title?: string;
-        channel?: string;
-        thumbnailUrl?: string;
-      };
-
-      if (!res.ok || !data.videoId) {
-        throw new Error(data.error || 'Could not resolve YouTube URL.');
-      }
+      const data = await resolveYouTubeUrlClient(youtubeUrl.trim());
 
       const id = `yt-${data.videoId}-${Date.now().toString(36)}`;
       let thumbBlob: Blob | null = null;
@@ -165,7 +151,7 @@ export const AddVideoModal: React.FC<AddVideoModalProps> = ({
           category: 'Imported',
           durationSec: probed.durationSec,
           viewsLabel: 'YouTube + Local Cache',
-          thumbnailUrl: data.thumbnailUrl || '/src/assets/images/thumb_tech_keynote_1795906734066.jpg',
+          thumbnailUrl: data.thumbnailUrl || fallbackThumb,
           description: 'Resolved from YouTube and cached locally in IndexedDB for instant lock-screen playback.',
           chapters: [],
           mediaUrl: `local://${id}`,
@@ -185,9 +171,9 @@ export const AddVideoModal: React.FC<AddVideoModalProps> = ({
           channel: data.channel || 'YouTube Creator',
           category: 'Imported',
           durationSec: 0,
-          viewsLabel: 'YouTube Embed',
-          thumbnailUrl: data.thumbnailUrl || '/src/assets/images/thumb_tech_keynote_1795906734066.jpg',
-          description: 'Imported YouTube video. Attach a local media file to cache offline and unlock locked-screen audio.',
+          viewsLabel: 'YouTube Embed (Online)',
+          thumbnailUrl: data.thumbnailUrl || fallbackThumb,
+          description: 'YouTube embed pauses on screen lock. Attach a local MP3, M4A, or MP4 file to enable offline & lock-screen battery-saver playback.',
           chapters: [],
           sizeBytes: 0,
           mimeType: 'text/html',
@@ -225,7 +211,7 @@ export const AddVideoModal: React.FC<AddVideoModalProps> = ({
         category: 'Imported',
         durationSec: probed.durationSec,
         viewsLabel: probed.isVideo ? 'Local Video' : 'Local Audio',
-        thumbnailUrl: '/src/assets/images/thumb_acoustic_session_1795906734037.jpg',
+        thumbnailUrl: fallbackThumb,
         description: 'Stored directly in browser IndexedDB for zero-latency offline and lock-screen playback.',
         chapters: [],
         mediaUrl: `local://${id}`,
@@ -320,10 +306,10 @@ export const AddVideoModal: React.FC<AddVideoModalProps> = ({
 
             <div>
               <span className="block text-xs font-medium text-[#D1D5DB]">
-                Optional: Attach Offline Media File (MP4 / MP3 / M4A)
+                Attach Audio / Video File for Lock-Screen Playback
               </span>
-              <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
-                Attaching a file caches the full stream locally for 0 ms loading and lock-screen playback.
+              <p className="mt-0.5 text-[11px] leading-relaxed text-[#9CA3AF]">
+                YouTube embeds pause automatically when your phone screen locks. Attach an MP3, M4A, or MP4 file to cache locally and play with the screen off to save battery.
               </p>
               <input
                 ref={attachRef}

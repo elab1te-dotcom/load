@@ -1,4 +1,5 @@
 import type { CachedMediaRecord, MediaItem, StorageQuotaInfo } from '../types/media';
+import { generateTrackWavBlob, getClientTrackSpecById } from './clientMediaCatalog';
 
 const DB_NAME = 'TubeCacheVaultDB';
 const DB_VERSION = 1;
@@ -188,37 +189,49 @@ export async function downloadAndCacheItem(
     throw new Error('This item does not have a downloadable local media stream yet.');
   }
 
-  onProgress?.(5);
-
-  const response = await fetch(item.mediaUrl);
-  if (!response.ok) {
-    throw new Error(`Failed to download media (${response.status})`);
-  }
-
-  const contentLength = Number(response.headers.get('Content-Length') || item.sizeBytes || 0);
-  const contentType = response.headers.get('Content-Type') || item.mimeType || 'audio/wav';
+  onProgress?.(10);
 
   let mediaBlob: Blob;
 
-  if (response.body && contentLength > 0) {
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        chunks.push(value);
-        received += value.byteLength;
-        const pct = Math.min(92, Math.round((received / contentLength) * 90) + 5);
-        onProgress?.(pct);
-      }
+  if (item.mediaUrl.startsWith('synth://')) {
+    const trackId = item.mediaUrl.slice('synth://'.length);
+    const spec = getClientTrackSpecById(trackId) ?? getClientTrackSpecById(item.id);
+    if (!spec) {
+      throw new Error('Built-in track definition not found.');
     }
-    mediaBlob = new Blob(chunks as BlobPart[], { type: contentType });
-  } else {
-    mediaBlob = await response.blob();
+    onProgress?.(45);
+    await new Promise((r) => setTimeout(r, 15));
+    mediaBlob = generateTrackWavBlob(spec);
     onProgress?.(90);
+  } else {
+    const response = await fetch(item.mediaUrl);
+    if (!response.ok) {
+      throw new Error(`Failed to download media (${response.status})`);
+    }
+
+    const contentLength = Number(response.headers.get('Content-Length') || item.sizeBytes || 0);
+    const contentType = response.headers.get('Content-Type') || item.mimeType || 'audio/wav';
+
+    if (response.body && contentLength > 0) {
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let received = 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          received += value.byteLength;
+          const pct = Math.min(92, Math.round((received / contentLength) * 90) + 5);
+          onProgress?.(pct);
+        }
+      }
+      mediaBlob = new Blob(chunks as BlobPart[], { type: contentType });
+    } else {
+      mediaBlob = await response.blob();
+      onProgress?.(90);
+    }
   }
 
   let thumbnailBlob: Blob | null = null;

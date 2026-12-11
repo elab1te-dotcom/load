@@ -10,6 +10,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { StorageManager } from './components/StorageManager';
 import { TopBar, type AppSection } from './components/TopBar';
 import { useLockScreenPlayer } from './hooks/useLockScreenPlayer';
+import { CLIENT_POPULAR_CATALOG } from './services/clientMediaCatalog';
 import {
   clearAllCachedMedia,
   deleteCachedMedia,
@@ -109,6 +110,7 @@ export default function App() {
     setPlaybackRate,
     setLoopTrack,
     setLockPlaybackEnabled,
+    toggleAudioOnlyBatterySaver,
     setKeepScreenAwake,
     setSleepTimer,
     mediaHandlers,
@@ -136,42 +138,24 @@ export default function App() {
     [refreshVaultState]
   );
 
-  // Initial load: fetch catalog + inspect IndexedDB + auto-pre-cache top 2 popular items on first visit
+  // Initial load: hydrate standalone popular catalog + IndexedDB + auto-pre-cache top 2 items on first visit
   useEffect(() => {
     let cancelled = false;
 
     async function bootstrap() {
       try {
-        const [{ records }, catalogRes] = await Promise.all([
-          refreshVaultState(),
-          fetch('/api/catalog').catch(() => null),
-        ]);
+        const { records } = await refreshVaultState();
+        const loadedCatalog = CLIENT_POPULAR_CATALOG;
 
-        let loadedCatalog: MediaItem[] = [];
-        if (catalogRes && catalogRes.ok) {
-          const json = (await catalogRes.json()) as {
-            items: Array<Omit<MediaItem, 'sourceType'>>;
-          };
-          loadedCatalog = (json.items || []).map((it) => ({
-            ...it,
-            sourceType: 'popular' as const,
-          }));
-          if (!cancelled) {
-            setPopularItems(loadedCatalog);
-          }
-        } else {
-          // Offline fallback: hydrate popular list from cached records
-          loadedCatalog = records.map((r) => r.item);
-          if (!cancelled) {
-            setPopularItems(loadedCatalog);
-          }
+        if (!cancelled) {
+          setPopularItems(loadedCatalog);
         }
 
         if (!cancelled && loadedCatalog.length > 0) {
           void playItem(loadedCatalog[0], false);
         }
 
-        // First-visit smart pre-caching of top 2 popular videos
+        // First-visit smart pre-caching of top 2 popular items directly in IndexedDB
         if (!cancelled && !autoSeededRef.current && records.length === 0 && loadedCatalog.length > 0) {
           autoSeededRef.current = true;
           const topPopular = loadedCatalog.slice(0, 2);
@@ -359,6 +343,9 @@ export default function App() {
                       ? cacheProgressMap[playerState.activeItem.id]
                       : undefined
                   }
+                  isPocketLocked={lockOverlayOpen && section === 'discover'}
+                  onOpenPocketLock={() => setLockOverlayOpen(true)}
+                  onClosePocketLock={() => setLockOverlayOpen(false)}
                   onTogglePlay={togglePlayPause}
                   onSeek={seekTo}
                   onSeekBy={seekBy}
@@ -367,14 +354,11 @@ export default function App() {
                   onChangeRate={setPlaybackRate}
                   onToggleLoop={setLoopTrack}
                   onToggleLockMode={setLockPlaybackEnabled}
+                  onToggleAudioOnly={toggleAudioOnlyBatterySaver}
                   onToggleWakeLock={setKeepScreenAwake}
                   onSetSleepTimer={setSleepTimer}
                   onCacheItem={handleCacheItem}
                   onAttachLocalMedia={handleAttachLocalMedia}
-                  onOpenLockPreview={() => {
-                    setSection('lock-player');
-                    setLockOverlayOpen(true);
-                  }}
                   mediaHandlers={mediaHandlers}
                 />
               </div>
@@ -673,8 +657,16 @@ export default function App() {
         {section === 'lock-player' && (
           <LockScreenPreview
             playerState={playerState}
-            isFullOverlay={lockOverlayOpen}
-            onOpenFullOverlay={() => setLockOverlayOpen(true)}
+            isFullOverlay={lockOverlayOpen && section === 'lock-player'}
+            onOpenFullOverlay={() => {
+              if (
+                playerState.activeItem?.sourceType === 'youtube-embed' &&
+                !playerState.activeItem.mediaUrl
+              ) {
+                setSection('discover');
+              }
+              setLockOverlayOpen(true);
+            }}
             onCloseFullOverlay={() => setLockOverlayOpen(false)}
             onTogglePlay={togglePlayPause}
             onSeek={seekTo}
