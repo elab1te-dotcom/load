@@ -1,0 +1,8 @@
+{
+  "appId": "com.tubecache.app",
+  "appName": "TubeCache",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
