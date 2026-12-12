@@ -16,6 +16,7 @@ import {
   Shield,
   SkipBack,
   SkipForward,
+  Square,
   Sun,
   Unlock,
   Upload,
@@ -87,8 +88,11 @@ export const PlayerStage: React.FC<PlayerStageProps> = ({
   const [imgError, setImgError] = useState(false);
   const [dimBrightness, setDimBrightness] = useState<number>(0.15);
   const [touchGuardLocked, setTouchGuardLocked] = useState<boolean>(true);
+  const [embedResetKey, setEmbedResetKey] = useState<number>(0);
   const [now, setNow] = useState(() => new Date());
   const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const onClosePocketLockRef = useRef(onClosePocketLock);
+  onClosePocketLockRef.current = onClosePocketLock;
   const item = playerState.activeItem;
 
   // Keep clock and Screen Wake Lock active while Pocket Dim Lock is open
@@ -111,7 +115,7 @@ export const PlayerStage: React.FC<PlayerStageProps> = ({
     }
 
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClosePocketLock();
+      if (e.key === 'Escape') onClosePocketLockRef.current();
     };
     window.addEventListener('keydown', handleKey);
 
@@ -121,7 +125,7 @@ export const PlayerStage: React.FC<PlayerStageProps> = ({
       window.removeEventListener('keydown', handleKey);
       sentinel?.release().catch(() => {});
     };
-  }, [isPocketLocked, onClosePocketLock]);
+  }, [isPocketLocked]);
 
   if (!item) {
     return (
@@ -164,33 +168,46 @@ export const PlayerStage: React.FC<PlayerStageProps> = ({
   const timeString = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const showVisualStreamInStage = isEmbedOnly || (item.isVideoFile && !playerState.audioOnlyBatterySaver);
 
+  const handleStopAndExitPocketLock = () => {
+    if (isEmbedOnly) {
+      setEmbedResetKey((k) => k + 1);
+    } else if (playerState.isPlaying) {
+      onTogglePlay();
+    }
+    onClosePocketLock();
+  };
+
   return (
     <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#131518]">
-      {/* Pure-black OLED Pocket Lock backdrop (renders behind the repositioned live PiP player) */}
+      {/* Pure-black OLED Pocket Lock layers: backdrop z-50, PiP z-[51], top & bottom controls z-[55] */}
       {isPocketLocked && (
-        <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-black px-5 py-7"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Pocket Dim Lock Mode"
-        >
-          <div className="text-center select-none">
-            <p className="font-display text-4xl font-bold tracking-tight tabular-nums text-white/75 sm:text-5xl">
+        <>
+          <div
+            className="fixed inset-0 z-50 bg-black"
+            aria-hidden="true"
+          />
+
+          {/* Top clock & status bar (z-[55], always above PiP) */}
+          <div
+            className="fixed inset-x-0 top-0 z-[55] flex flex-col items-center px-5 pt-[max(1.25rem,env(safe-area-inset-top))] text-center select-none pointer-events-none"
+            role="presentation"
+          >
+            <p className="font-display text-3xl font-bold tracking-tight tabular-nums text-white/80 sm:text-5xl">
               {timeString}
             </p>
-            <p className="mt-1.5 max-w-xs truncate text-xs text-white/45">
+            <p className="mt-1 max-w-xs truncate text-xs text-white/50">
               {item.title}
             </p>
-            <p className="mt-1 text-[11px] text-white/35">
+            <p className="mt-0.5 text-[11px] text-white/35">
               {touchGuardLocked
-                ? 'Pocket Touch Lock active · Tap Unlock Controls to interact'
+                ? 'Touch Lock active · Tap Unlock Controls below'
                 : 'Controls unlocked · Pure black OLED battery saver'}
             </p>
           </div>
 
-          {/* Placeholder spacer when audio-only artwork or dimmed PiP sits in center */}
+          {/* Center artwork spacer when audio-only track is playing */}
           {!showVisualStreamInStage && (
-            <div className="flex flex-col items-center text-center">
+            <div className="fixed left-1/2 top-[42%] z-[51] flex -translate-x-1/2 -translate-y-1/2 flex-col items-center text-center pointer-events-none">
               <div className="h-28 w-48 overflow-hidden rounded-xl border border-white/10 opacity-30">
                 <img
                   src={playerState.activeThumbSrc || item.thumbnailUrl}
@@ -205,10 +222,15 @@ export const PlayerStage: React.FC<PlayerStageProps> = ({
             </div>
           )}
 
-          {/* Bottom lock controls */}
-          <div className="w-full max-w-md space-y-3">
+          {/* Bottom lock controls bar (z-[55], always above PiP & clickable) */}
+          <div
+            className="fixed inset-x-0 bottom-0 z-[55] mx-auto w-full max-w-md space-y-2.5 bg-gradient-to-t from-black via-black/95 to-transparent px-4 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pocket Dim Lock Controls"
+          >
             {!touchGuardLocked && !isEmbedOnly && (
-              <div className="flex items-center justify-center gap-3 rounded-2xl border border-white/10 bg-[#0B0C0E]/90 px-4 py-3">
+              <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-[#0B0C0E]/95 px-3 py-2.5">
                 <button
                   type="button"
                   onClick={onPrevious}
@@ -258,7 +280,7 @@ export const PlayerStage: React.FC<PlayerStageProps> = ({
 
             {!touchGuardLocked && showVisualStreamInStage && (
               <div className="flex items-center justify-center gap-2">
-                <span className="text-xs text-white/50">Dimmer:</span>
+                <span className="text-xs text-white/55">Dimmer:</span>
                 {DIM_LEVELS.map((lvl) => (
                   <button
                     key={lvl.label}
@@ -266,8 +288,8 @@ export const PlayerStage: React.FC<PlayerStageProps> = ({
                     onClick={() => setDimBrightness(lvl.value)}
                     className={`min-h-[36px] rounded-lg px-3 py-1 text-xs font-mono tabular-nums transition-colors ${
                       Math.abs(dimBrightness - lvl.value) < 0.06
-                        ? 'bg-white/20 text-white'
-                        : 'bg-white/5 text-white/50 hover:text-white'
+                        ? 'bg-white/25 text-white'
+                        : 'bg-white/10 text-white/60 hover:text-white'
                     }`}
                   >
                     {lvl.label}
@@ -276,13 +298,13 @@ export const PlayerStage: React.FC<PlayerStageProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-center gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setTouchGuardLocked((v) => !v)}
-                className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border px-5 py-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 py-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   touchGuardLocked
-                    ? 'border-white/15 bg-white/5 text-white/70 hover:bg-white/10'
+                    ? 'border-white/20 bg-white/10 text-white hover:bg-white/15'
                     : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                 }`}
               >
@@ -291,48 +313,62 @@ export const PlayerStage: React.FC<PlayerStageProps> = ({
               </button>
 
               {!touchGuardLocked && (
-                <button
-                  type="button"
-                  onClick={onClosePocketLock}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-xs font-semibold text-white hover:bg-white/20 whitespace-nowrap"
-                >
-                  <Unlock className="h-4 w-4" aria-hidden="true" />
-                  <span>Exit Dim Lock</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={handleStopAndExitPocketLock}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#E52D27]/60 bg-[#E52D27]/20 px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#E52D27]/35 whitespace-nowrap shrink-0"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                    <span>Stop Video</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onClosePocketLock}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/20 whitespace-nowrap shrink-0"
+                  >
+                    <Unlock className="h-4 w-4" aria-hidden="true" />
+                    <span>Exit Dim Lock</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
-        </div>
+        </>
       )}
 
-      {/* Media viewport: stays mounted and moves seamlessly into centered dimmed PiP when Pocket Lock is active */}
+      {/* Media viewport: stays mounted and moves cleanly into upper-middle dimmed PiP when Pocket Lock is active */}
       <div
         className={
           isPocketLocked && showVisualStreamInStage
-            ? 'fixed left-1/2 top-1/2 z-[51] w-[260px] aspect-video -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-white/10 bg-black'
+            ? 'fixed left-1/2 top-[40%] z-[51] w-[220px] max-w-[74vw] aspect-video -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-white/15 bg-black sm:w-[270px]'
             : 'relative aspect-video w-full overflow-hidden bg-black'
         }
       >
         {isEmbedOnly && item.youtubeId ? (
           <div
-            className={`relative h-full w-full ${
-              isPocketLocked && touchGuardLocked ? 'pointer-events-none' : ''
-            }`}
+            className="relative h-full w-full"
             style={isPocketLocked ? { filter: `brightness(${dimBrightness})` } : undefined}
           >
             <iframe
+              key={`${item.youtubeId}-${embedResetKey}`}
               className="h-full w-full"
               src={`https://www.youtube-nocookie.com/embed/${item.youtubeId}?rel=0`}
               title={item.title}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen
             />
+            {isPocketLocked && touchGuardLocked && (
+              <div
+                className="absolute inset-0 z-10 bg-transparent"
+                aria-hidden="true"
+              />
+            )}
           </div>
         ) : item.isVideoFile && !playerState.audioOnlyBatterySaver ? (
           <div
-            className={`relative h-full w-full ${
-              isPocketLocked && touchGuardLocked ? 'pointer-events-none' : ''
-            }`}
+            className="relative h-full w-full"
             style={isPocketLocked ? { filter: `brightness(${dimBrightness})` } : undefined}
           >
             <video
@@ -346,6 +382,12 @@ export const PlayerStage: React.FC<PlayerStageProps> = ({
               onPause={mediaHandlers.onPause}
               onEnded={mediaHandlers.onEnded}
             />
+            {isPocketLocked && touchGuardLocked && (
+              <div
+                className="absolute inset-0 z-10 bg-transparent"
+                aria-hidden="true"
+              />
+            )}
           </div>
         ) : (
           <>

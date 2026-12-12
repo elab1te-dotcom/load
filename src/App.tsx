@@ -56,6 +56,9 @@ export default function App() {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [lockOverlayOpen, setLockOverlayOpen] = useState(false);
 
+  const openPocketLock = useCallback(() => setLockOverlayOpen(true), []);
+  const closePocketLock = useCallback(() => setLockOverlayOpen(false), []);
+
   const autoSeededRef = useRef(false);
 
   const refreshVaultState = useCallback(async () => {
@@ -344,8 +347,8 @@ export default function App() {
                       : undefined
                   }
                   isPocketLocked={lockOverlayOpen && section === 'discover'}
-                  onOpenPocketLock={() => setLockOverlayOpen(true)}
-                  onClosePocketLock={() => setLockOverlayOpen(false)}
+                  onOpenPocketLock={openPocketLock}
+                  onClosePocketLock={closePocketLock}
                   onTogglePlay={togglePlayPause}
                   onSeek={seekTo}
                   onSeekBy={seekBy}
